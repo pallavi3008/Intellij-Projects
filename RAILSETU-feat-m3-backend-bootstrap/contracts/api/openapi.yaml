@@ -1,0 +1,2638 @@
+openapi: 3.1.0
+info:
+  title: RAILSETU — SIH26027 Integrated Railway Maintenance Block Planner API
+  version: 1.0.0
+  summary: Public REST API contract for coordinated railway maintenance block planning, what-if simulation, independent validation, and governed review.
+  description: |
+    Contract-first OpenAPI 3.1 specification for SIH26027 / RAILSETU.
+
+    Key safety and operational guarantees:
+    - All external JSON payloads use `snake_case`.
+    - All timestamps are explicit UTC RFC 3339 `date-time` strings (`*_utc`) paired with explicit IANA `source_timezone` metadata (e.g. `Asia/Kolkata`).
+    - All mutating creation endpoints require `Idempotency-Key`.
+    - Immutable snapshots and plan revisions return strong `ETag` headers (`"<sha256>"`).
+    - In non-production environments (`dev`, `sit-sandbox`), every response carries `X-BlockPlanner-Mode: NON_PRODUCTION_REFERENCE` and examples below are strictly fictional reference placeholders.
+    - All safety rules, buffers, compatibility rules, and objective order live in the versioned `PolicyCatalogue` and independent assurance engine — never hardcoded in API logic.
+    - External downstream handoff remains disabled (`503 HANDOFF_DISABLED`) unless explicitly enabled by signed deployment configuration.
+  contact:
+    name: SIH26027 Member 3 (API & Core Service Owner)
+
+servers:
+  - url: /api/v1
+    description: Relative base path for all v1 API endpoints
+  - url: http://localhost:4010/api/v1
+    description: Local Prism OpenAPI Mock Server (NON_PRODUCTION_REFERENCE)
+  - url: http://localhost:8080/api/v1
+    description: Local Spring Boot API Server (NON_PRODUCTION_REFERENCE)
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Corridors
+    description: Authorized corridor, block section, OHE elementary section, and interlocking zone metadata.
+  - name: Policies
+    description: Versioned constraint and objective policy catalogue discovery.
+  - name: Imports
+    description: Source import jobs, quarantine records, and external-to-canonical mapping resolution.
+  - name: Snapshots
+    description: Immutable planning snapshots and derived what-if snapshot scenarios.
+  - name: PlanJobs
+    description: Asynchronous optimization job submission, polling, and cooperative cancellation.
+  - name: Plans
+    description: Plan summaries, immutable revision lineage, manual adjustments, and side-by-side comparison.
+  - name: ReviewsAndExports
+    description: Separation-of-duties review decisions, auditable packet exports, and disabled-by-default handoff.
+  - name: SystemHealth
+    description: Liveness, readiness, and authenticated source freshness telemetry.
+
+paths:
+  /corridors:
+    get:
+      tags: [Corridors]
+      operationId: listCorridors
+      summary: List authorized corridors, dual topology sections, and topology versions
+      description: Returns corridors and their dual topology (`CorridorSection` + `OheElementarySection`) scoped to the authenticated actor's division/corridor claims.
+      parameters:
+        - $ref: "#/components/parameters/DivisionCodeQuery"
+        - $ref: "#/components/parameters/CorridorCodeQuery"
+        - $ref: "#/components/parameters/PageQuery"
+        - $ref: "#/components/parameters/SizeQuery"
+      responses:
+        "200":
+          description: Paginated list of authorized corridors and dual topology summaries.
+          headers:
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CorridorPage"
+              examples:
+                nonProdReference:
+                  summary: Fictional non-production reference corridor
+                  value:
+                    mode: NON_PRODUCTION_REFERENCE
+                    page: 0
+                    size: 20
+                    total_elements: 1
+                    total_pages: 1
+                    items:
+                      - corridor_code: CORR-REF-W1
+                        division_code: DIV-REF
+                        display_name: Reference Corridor Alpha-Gamma (NON_PRODUCTION_REFERENCE)
+                        topology_version: "2026.12-ref.1"
+                        source_timezone: Asia/Kolkata
+                        sections:
+                          - section_id: SEC-REF-01
+                            from_station_code: STN-ALPHA
+                            to_station_code: STN-BETA
+                            line_id: UP_MAIN
+                            start_meter: 0
+                            end_meter: 12000
+                            electrified: true
+                        ohe_elementary_sections:
+                          - elementary_section_id: OHE-ES-REF-01
+                            substation_code: TSS-REF-01
+                            covered_section_ids:
+                              - SEC-REF-01
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /policies:
+    get:
+      tags: [Policies]
+      operationId: listPolicies
+      summary: List available versioned policy catalogues
+      description: Lists policy versions and tiers (`APPROVED` vs `REFERENCE_UNAPPROVED`). Production deployments automatically filter out unapproved policies.
+      parameters:
+        - $ref: "#/components/parameters/CorridorCodeQuery"
+        - name: tier
+          in: query
+          description: Filter by policy approval tier.
+          schema:
+            $ref: "#/components/schemas/PolicyTier"
+        - name: include_expired
+          in: query
+          description: Include policies outside their effective time window.
+          schema:
+            type: boolean
+            default: false
+        - $ref: "#/components/parameters/PageQuery"
+        - $ref: "#/components/parameters/SizeQuery"
+      responses:
+        "200":
+          description: Paginated list of policy catalogue metadata entries.
+          headers:
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PolicyPage"
+              examples:
+                nonProdReference:
+                  summary: Non-production reference policy entry
+                  value:
+                    mode: NON_PRODUCTION_REFERENCE
+                    page: 0
+                    size: 20
+                    total_elements: 1
+                    total_pages: 1
+                    items:
+                      - policy_id: POL-REF-CORR-W1
+                        policy_version: "1.0.0-ref"
+                        tier: REFERENCE_UNAPPROVED
+                        corridor_scope:
+                          - CORR-REF-W1
+                        effective_from_utc: "2026-12-01T00:00:00Z"
+                        effective_to_utc: "2027-03-31T23:59:59Z"
+                        content_sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                        source_citations:
+                          - "Reference fixture bundle — NON_PRODUCTION_REFERENCE"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /import-jobs:
+    post:
+      tags: [Imports]
+      operationId: createImportJob
+      summary: Queue a source import and reconciliation job
+      description: Triggers an asynchronous `ingest-worker` job for one isolated source system (`TMS`, `SMMS`, `TDMS`, `COA`, `BDMS`). Requires `Idempotency-Key`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportJobCreateRequest"
+            examples:
+              nonProdReference:
+                summary: Queue reference TMS import
+                value:
+                  source_system: TMS
+                  corridor_code: CORR-REF-W1
+                  incremental_since_utc: "2026-12-01T00:00:00Z"
+      responses:
+        "202":
+          description: Import job accepted and queued.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportJobResponse"
+              examples:
+                nonProdReference:
+                  summary: Queued import job (NON_PRODUCTION_REFERENCE)
+                  value:
+                    mode: NON_PRODUCTION_REFERENCE
+                    job_id: "019501a2-7b3c-7000-8000-000000000101"
+                    source_system: TMS
+                    corridor_code: CORR-REF-W1
+                    status: QUEUED
+                    source_revision: null
+                    records_read: 0
+                    records_accepted: 0
+                    records_quarantined: 0
+                    freshness_lag_seconds: null
+                    created_at_utc: "2026-12-08T09:30:00Z"
+                    completed_at_utc: null
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "503":
+          $ref: "#/components/responses/SourceUnavailable"
+
+  /import-jobs/{jobId}:
+    get:
+      tags: [Imports]
+      operationId: getImportJob
+      summary: Poll source import job status, counts, and freshness lag
+      parameters:
+        - $ref: "#/components/parameters/JobIdPath"
+      responses:
+        "200":
+          description: Current import job state. Includes `Retry-After` when status is `QUEUED` or `RUNNING`.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportJobResponse"
+              examples:
+                nonProdReference:
+                  summary: Completed import with quarantine count
+                  value:
+                    mode: NON_PRODUCTION_REFERENCE
+                    job_id: "019501a2-7b3c-7000-8000-000000000101"
+                    source_system: TMS
+                    corridor_code: CORR-REF-W1
+                    status: COMPLETED_WITH_QUARANTINE
+                    source_revision: "tms-ref-rev-20261208-01"
+                    records_read: 42
+                    records_accepted: 40
+                    records_quarantined: 2
+                    freshness_lag_seconds: 120
+                    created_at_utc: "2026-12-08T09:30:00Z"
+                    completed_at_utc: "2026-12-08T09:30:12Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /import-jobs/{jobId}/quarantine:
+    get:
+      tags: [Imports]
+      operationId: listImportQuarantine
+      summary: List quarantined records for an import job
+      description: Returns actionable quarantine records with error codes and field paths for Data Steward resolution.
+      parameters:
+        - $ref: "#/components/parameters/JobIdPath"
+        - name: resolution_status
+          in: query
+          description: Filter quarantined records by resolution status.
+          schema:
+            $ref: "#/components/schemas/QuarantineResolutionStatus"
+        - $ref: "#/components/parameters/PageQuery"
+        - $ref: "#/components/parameters/SizeQuery"
+      responses:
+        "200":
+          description: Paginated quarantined records.
+          headers:
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuarantinedRecordPage"
+              examples:
+                nonProdReference:
+                  summary: Reference quarantined record
+                  value:
+                    mode: NON_PRODUCTION_REFERENCE
+                    page: 0
+                    size: 20
+                    total_elements: 1
+                    total_pages: 1
+                    items:
+                      - quarantine_id: "019501a2-7b3c-7000-8000-000000000110"
+                        job_id: "019501a2-7b3c-7000-8000-000000000101"
+                        source_system: TMS
+                        source_record_id: "TMS-REF-908"
+                        error_code: MAPPING_REQUIRED
+                        field_path: "external_section_code"
+                        message: "No effective-dated canonical mapping found for external_section_code 'EXT-SEC-REF-99'."
+                        resolution_status: OPEN
+                        detected_at_utc: "2026-12-08T09:30:10Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /mappings/resolve:
+    post:
+      tags: [Imports]
+      operationId: resolveExternalMapping
+      summary: Submit an effective-dated external-to-canonical ID crosswalk resolution
+      description: Data Steward endpoint creating an audited effective-dated crosswalk entry so quarantined records can reconcile cleanly on re-import.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MappingResolveRequest"
+            examples:
+              nonProdReference:
+                summary: Reference crosswalk resolution
+                value:
+                  source_system: TMS
+                  corridor_code: CORR-REF-W1
+                  external_id: "EXT-SEC-REF-99"
+                  canonical_entity_type: CORRIDOR_SECTION
+                  canonical_id: "SEC-REF-01"
+                  effective_from_utc: "2026-12-01T00:00:00Z"
+                  effective_to_utc: null
+                  rationale: "Map fictional reference TMS section code to SEC-REF-01."
+      responses:
+        "200":
+          description: Crosswalk mapping recorded and audited.
+          headers:
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MappingResolveResponse"
+              examples:
+                nonProdReference:
+                  summary: Recorded crosswalk mapping
+                  value:
+                    mode: NON_PRODUCTION_REFERENCE
+                    mapping_id: "019501a2-7b3c-7000-8000-000000000120"
+                    source_system: TMS
+                    corridor_code: CORR-REF-W1
+                    external_id: "EXT-SEC-REF-99"
+                    canonical_entity_type: CORRIDOR_SECTION
+                    canonical_id: "SEC-REF-01"
+                    effective_from_utc: "2026-12-01T00:00:00Z"
+                    effective_to_utc: null
+                    recorded_at_utc: "2026-12-08T09:32:00Z"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+
+  /planning-snapshots:
+    post:
+      tags: [Snapshots]
+      operationId: createPlanningSnapshot
+      summary: Freeze an immutable planning snapshot
+      description: Binds exact source revisions, dual topology version, policy version, data-quality status, and canonical SHA-256 content hash. Requires `Idempotency-Key`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlanningSnapshotCreateRequest"
+            examples:
+              nonProdReference:
+                summary: Freeze weekly reference planning snapshot
+                value:
+                  corridor_code: CORR-REF-W1
+                  horizon: WEEKLY
+                  window_start_utc: "2026-12-08T18:30:00Z"
+                  window_end_utc: "2026-12-15T18:30:00Z"
+                  source_timezone: Asia/Kolkata
+                  policy_id: POL-REF-CORR-W1
+                  policy_version: "1.0.0-ref"
+                  allow_stale_sources: false
+      responses:
+        "201":
+          description: Immutable planning snapshot created.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanningSnapshotDetailResponse"
+              examples:
+                nonProdReference:
+                  summary: Created immutable snapshot (NON_PRODUCTION_REFERENCE)
+                  value:
+                    mode: NON_PRODUCTION_REFERENCE
+                    snapshot_id: "019501a2-7b3c-7000-8000-000000000201"
+                    parent_snapshot_id: null
+                    is_what_if: false
+                    corridor_code: CORR-REF-W1
+                    horizon: WEEKLY
+                    window_start_utc: "2026-12-08T18:30:00Z"
+                    window_end_utc: "2026-12-15T18:30:00Z"
+                    source_timezone: Asia/Kolkata
+                    policy_id: POL-REF-CORR-W1
+                    policy_version: "1.0.0-ref"
+                    policy_tier: REFERENCE_UNAPPROVED
+                    content_hash: "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+                    freshness_status: FRESH
+                    included_task_count: 38
+                    excluded_quarantined_count: 2
+                    source_revisions:
+                      - source_system: TMS
+                        source_revision: "tms-ref-rev-20261208-01"
+                        extracted_at_utc: "2026-12-08T09:28:00Z"
+                        freshness_status: FRESH
+                    created_at_utc: "2026-12-08T09:35:00Z"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/ConflictOrStaleSource"
+        "422":
+          $ref: "#/components/responses/UnprocessableBusinessRule"
+
+    get:
+      tags: [Snapshots]
+      operationId: listPlanningSnapshots
+      summary: List immutable planning snapshots
+      parameters:
+        - $ref: "#/components/parameters/CorridorCodeQuery"
+        - name: horizon
+          in: query
+          schema:
+            $ref: "#/components/schemas/PlanningHorizon"
+        - name: freshness_status
+          in: query
+          schema:
+            $ref: "#/components/schemas/FreshnessStatus"
+        - name: is_what_if
+          in: query
+          schema:
+            type: boolean
+        - $ref: "#/components/parameters/PageQuery"
+        - $ref: "#/components/parameters/SizeQuery"
+      responses:
+        "200":
+          description: Paginated planning snapshots.
+          headers:
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanningSnapshotPage"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /planning-snapshots/{snapshotId}:
+    get:
+      tags: [Snapshots]
+      operationId: getPlanningSnapshot
+      summary: Retrieve full immutable snapshot lineage and task counts
+      parameters:
+        - $ref: "#/components/parameters/SnapshotIdPath"
+        - $ref: "#/components/parameters/IfNoneMatchOptional"
+      responses:
+        "200":
+          description: Immutable snapshot lineage payload.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+            Cache-Control:
+              $ref: "#/components/headers/ImmutableCacheControl"
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanningSnapshotDetailResponse"
+        "304":
+          description: Snapshot content hash matches `If-None-Match`.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /planning-snapshots/{snapshotId}/what-if:
+    post:
+      tags: [Snapshots]
+      operationId: createWhatIfSnapshot
+      summary: Derive a bounded what-if snapshot from an existing immutable snapshot
+      description: Clones the parent snapshot with explicit bounded overrides (e.g. emergency task addition, excluded task, freight forecast delta, or window override) without mutating the parent snapshot.
+      parameters:
+        - $ref: "#/components/parameters/SnapshotIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WhatIfSnapshotCreateRequest"
+            examples:
+              nonProdReference:
+                summary: What-if emergency defect scenario
+                value:
+                  scenario_label: "Emergency reference defect + extra freight path"
+                  what_if_overrides:
+                    excluded_task_ids: []
+                    added_tasks:
+                      - task_id: "TASK-WHATIF-REF-01"
+                        department: TRD
+                        section_id: "SEC-REF-01"
+                        line_id: UP_MAIN
+                        duration_minutes: 90
+                        earliest_start_utc: "2026-12-10T04:00:00Z"
+                        due_at_utc: "2026-12-10T10:00:00Z"
+                    freight_forecast_delta_count: 2
+      responses:
+        "201":
+          description: Derived immutable what-if snapshot created.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanningSnapshotDetailResponse"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableBusinessRule"
+
+  /plan-jobs:
+    post:
+      tags: [PlanJobs]
+      operationId: createPlanJob
+      summary: Queue a weekly/monthly optimization solve or what-if solve job
+      description: Queues a durable `plan_jobs` item for `solve-worker`. If `what_if_overrides` is supplied, derives an immutable what-if snapshot atomically before queueing.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlanJobCreateRequest"
+            examples:
+              nonProdReference:
+                summary: Queue weekly reference solve
+                value:
+                  snapshot_id: "019501a2-7b3c-7000-8000-000000000201"
+                  solve_budget_seconds: 60
+                  objective_profile_id: "OBJ-REF-BALANCED"
+                  scenario_label: null
+                  what_if_overrides: null
+      responses:
+        "202":
+          description: Plan job accepted and queued.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanJobResponse"
+              examples:
+                nonProdReference:
+                  summary: Queued solve job (NON_PRODUCTION_REFERENCE)
+                  value:
+                    mode: NON_PRODUCTION_REFERENCE
+                    job_id: "019501a2-7b3c-7000-8000-000000000250"
+                    snapshot_id: "019501a2-7b3c-7000-8000-000000000201"
+                    corridor_code: CORR-REF-W1
+                    status: QUEUED
+                    solver_status: null
+                    optimality_gap_percent: null
+                    plan_id: null
+                    revision_id: null
+                    revision_number: null
+                    cancel_requested: false
+                    created_at_utc: "2026-12-08T09:36:00Z"
+                    started_at_utc: null
+                    completed_at_utc: null
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableBusinessRule"
+
+  /plan-jobs/{jobId}:
+    get:
+      tags: [PlanJobs]
+      operationId: getPlanJob
+      summary: Poll solve job status, solver outcome, and resulting plan revision
+      parameters:
+        - $ref: "#/components/parameters/JobIdPath"
+      responses:
+        "200":
+          description: Current plan job state. Includes `Retry-After` when status is `QUEUED` or `RUNNING`.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanJobResponse"
+              examples:
+                nonProdReference:
+                  summary: Feasible solve result (NON_PRODUCTION_REFERENCE)
+                  value:
+                    mode: NON_PRODUCTION_REFERENCE
+                    job_id: "019501a2-7b3c-7000-8000-000000000250"
+                    snapshot_id: "019501a2-7b3c-7000-8000-000000000201"
+                    corridor_code: CORR-REF-W1
+                    status: FEASIBLE
+                    solver_status: FEASIBLE
+                    optimality_gap_percent: 2.4
+                    plan_id: "019501a2-7b3c-7000-8000-000000000300"
+                    revision_id: "019501a2-7b3c-7000-8000-000000000301"
+                    revision_number: 1
+                    cancel_requested: false
+                    created_at_utc: "2026-12-08T09:36:00Z"
+                    started_at_utc: "2026-12-08T09:36:02Z"
+                    completed_at_utc: "2026-12-08T09:36:45Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /plan-jobs/{jobId}/cancel:
+    post:
+      tags: [PlanJobs]
+      operationId: cancelPlanJob
+      summary: Request cooperative cancellation of a queued or running solve job
+      description: Sets the DB cancellation flag so the leasing `solve-worker` invokes `CpSolver.stopSearch()` safely without `Thread.interrupt()`.
+      parameters:
+        - $ref: "#/components/parameters/JobIdPath"
+      responses:
+        "202":
+          description: Cancellation request recorded.
+          headers:
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanJobResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ConflictOrStaleSource"
+
+  /plans:
+    get:
+      tags: [Plans]
+      operationId: listPlans
+      summary: List plans scoped by corridor, horizon, and review status
+      parameters:
+        - $ref: "#/components/parameters/CorridorCodeQuery"
+        - name: horizon
+          in: query
+          schema:
+            $ref: "#/components/schemas/PlanningHorizon"
+        - name: review_status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ReviewStatus"
+        - $ref: "#/components/parameters/PageQuery"
+        - $ref: "#/components/parameters/SizeQuery"
+      responses:
+        "200":
+          description: Paginated plans list.
+          headers:
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanPage"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /plans/compare:
+    get:
+      tags: [Plans]
+      operationId: comparePlanRevisions
+      summary: Side-by-side comparison of two revisions or what-if scenarios
+      description: Compares asset availability, scheduled task counts, unique occupation minutes, and forecast train impact. Explicitly flags when the two revisions belong to different snapshots.
+      parameters:
+        - name: leftRevisionId
+          in: query
+          required: true
+          description: UUID of the baseline/left `PlanRevision`.
+          schema:
+            type: string
+            format: uuid
+        - name: rightRevisionId
+          in: query
+          required: true
+          description: UUID of the candidate/right `PlanRevision`.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Side-by-side comparison deltas.
+          headers:
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanComparisonResponse"
+              examples:
+                nonProdReference:
+                  summary: Comparison between baseline and what-if revisions
+                  value:
+                    mode: NON_PRODUCTION_REFERENCE
+                    left_revision_id: "019501a2-7b3c-7000-8000-000000000301"
+                    right_revision_id: "019501a2-7b3c-7000-8000-000000000401"
+                    snapshots_differ: true
+                    left_snapshot_id: "019501a2-7b3c-7000-8000-000000000201"
+                    right_snapshot_id: "019501a2-7b3c-7000-8000-000000000202"
+                    delta_critical_asset_availability_percent: 1.8
+                    delta_scheduled_tasks: 2
+                    delta_unique_occupation_minutes: -35
+                    delta_affected_train_paths: -1
+                    left_metrics:
+                      critical_asset_availability_percent: 91.2
+                      scheduled_task_count: 34
+                      unassigned_task_count: 4
+                      unique_occupation_minutes: 620
+                      affected_train_paths: 3
+                    right_metrics:
+                      critical_asset_availability_percent: 93.0
+                      scheduled_task_count: 36
+                      unassigned_task_count: 3
+                      unique_occupation_minutes: 585
+                      affected_train_paths: 2
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /plans/{planId}:
+    get:
+      tags: [Plans]
+      operationId: getPlan
+      summary: Read plan metadata and explicit revision summary
+      description: Returns plan metadata together with the specified or latest immutable `revision_number` and `revision_id`.
+      parameters:
+        - $ref: "#/components/parameters/PlanIdPath"
+        - name: revisionNumber
+          in: query
+          description: Optional revision number; defaults to latest revision.
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Plan metadata and explicit revision summary.
+          headers:
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanSummaryResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /plans/{planId}/revisions:
+    get:
+      tags: [Plans]
+      operationId: listPlanRevisions
+      summary: List immutable revision lineage for a plan
+      parameters:
+        - $ref: "#/components/parameters/PlanIdPath"
+        - $ref: "#/components/parameters/PageQuery"
+        - $ref: "#/components/parameters/SizeQuery"
+      responses:
+        "200":
+          description: Append-only revision lineage.
+          headers:
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanRevisionSummaryPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+    post:
+      tags: [Plans]
+      operationId: createManualRevision
+      summary: Propose a manual schedule adjustment creating a new immutable revision
+      description: Creates a new child revision without mutating `parent_revision_id`, and invokes the independent `assurance` validator. Fails with `409 STALE_REVISION` if `If-Match` or `parent_revision_id` is stale.
+      parameters:
+        - $ref: "#/components/parameters/PlanIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+        - name: If-Match
+          in: header
+          description: Expected ETag (`"<content_hash>"`) of the parent revision for optimistic concurrency.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManualRevisionCreateRequest"
+            examples:
+              nonProdReference:
+                summary: Shift one task window manually
+                value:
+                  parent_revision_id: "019501a2-7b3c-7000-8000-000000000301"
+                  change_summary: "Shift TASK-REF-104 into existing shadow block window."
+                  adjustments:
+                    - task_id: "TASK-REF-104"
+                      action: RESCHEDULE
+                      new_start_utc: "2026-12-09T04:30:00Z"
+                      new_end_utc: "2026-12-09T06:00:00Z"
+                      reason: "Coordinate with Engineering track block."
+      responses:
+        "201":
+          description: New immutable revision created and independently validated.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanRevisionDetailResponse"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ConflictOrStaleSource"
+
+  /plans/{planId}/revisions/{revisionNumber}:
+    get:
+      tags: [Plans]
+      operationId: getPlanRevision
+      summary: Retrieve full immutable revision payload, couplings, evidence, and validation report
+      parameters:
+        - $ref: "#/components/parameters/PlanIdPath"
+        - $ref: "#/components/parameters/RevisionNumberPath"
+        - $ref: "#/components/parameters/IfNoneMatchOptional"
+      responses:
+        "200":
+          description: Full immutable revision detail.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+            Cache-Control:
+              $ref: "#/components/headers/ImmutableCacheControl"
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanRevisionDetailResponse"
+              examples:
+                nonProdReference:
+                  summary: Reference validated plan revision
+                  value:
+                    mode: NON_PRODUCTION_REFERENCE
+                    plan_id: "019501a2-7b3c-7000-8000-000000000300"
+                    revision_id: "019501a2-7b3c-7000-8000-000000000301"
+                    revision_number: 1
+                    parent_revision_id: null
+                    snapshot_id: "019501a2-7b3c-7000-8000-000000000201"
+                    corridor_code: CORR-REF-W1
+                    source_timezone: Asia/Kolkata
+                    origin: SOLVER
+                    solver_status: FEASIBLE
+                    review_status: PENDING_REVIEW
+                    content_hash: "sha256:4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a"
+                    created_by_subject_hash: "sub_ref_planner_01"
+                    created_at_utc: "2026-12-08T09:36:45Z"
+                    assignments:
+                      - task_id: "TASK-REF-101"
+                        department: ENGINEERING
+                        section_id: "SEC-REF-01"
+                        line_id: UP_MAIN
+                        from_meter: 1000
+                        to_meter: 3500
+                        start_utc: "2026-12-09T04:00:00Z"
+                        end_utc: "2026-12-09T06:00:00Z"
+                        bundle_group_id: "BND-REF-01"
+                        is_shadow_block: false
+                        affected_ohe_elementary_sections:
+                          - OHE-ES-REF-01
+                        affected_interlocking_zones:
+                          - ILZ-REF-01
+                        priority_score: 94.5
+                        applied_policy_rule_ids:
+                          - "RULE-REF-NO-OVERLAP"
+                          - "RULE-REF-OHE-COUPLE"
+                    unassigned_tasks:
+                      - task_id: "TASK-REF-199"
+                        department: ST
+                        reason_code: UNKNOWN
+                        detail: "Unassigned cause not proven within solver budget."
+                    validation_report:
+                      validation_run_id: "019501a2-7b3c-7000-8000-000000000350"
+                      status: PASSED
+                      policy_id: POL-REF-CORR-W1
+                      policy_version: "1.0.0-ref"
+                      validator_build_version: "1.0.0-SNAPSHOT"
+                      evaluated_at_utc: "2026-12-08T09:36:44Z"
+                      findings: []
+                    baseline_comparison:
+                      baseline_available: false
+                      label: "Baseline Unavailable"
+                      delta_critical_asset_availability_percent: null
+                      delta_unique_occupation_minutes: null
+        "304":
+          description: Revision content hash matches `If-None-Match`.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /plans/{planId}/reviews:
+    post:
+      tags: [ReviewsAndExports]
+      operationId: submitPlanReview
+      summary: Submit APPROVE, REJECT, or REQUEST_REVISION decision on a revision
+      description: Enforces RBAC, corridor scope, separation of duties (`403 SEPARATION_OF_DUTIES_VIOLATION`), independent validation `PASSED` (`422 VALIDATION_FAILED`), and source/policy non-expiry.
+      parameters:
+        - $ref: "#/components/parameters/PlanIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewSubmitRequest"
+            examples:
+              nonProdReference:
+                summary: Approve validated reference revision
+                value:
+                  revision_id: "019501a2-7b3c-7000-8000-000000000301"
+                  decision: APPROVE
+                  rationale: "Validated against reference policy POL-REF-CORR-W1; independent approver signoff."
+      responses:
+        "201":
+          description: Immutable review decision recorded.
+          headers:
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewEventResponse"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ConflictOrStaleSource"
+        "422":
+          $ref: "#/components/responses/UnprocessableBusinessRule"
+
+  /plans/{planId}/exports/{format}:
+    get:
+      tags: [ReviewsAndExports]
+      operationId: exportPlanPacket
+      summary: Download an auditable review packet in JSON or CSV format
+      description: Embeds snapshot, source, policy, solver, validator, and approval lineage plus `NON_PRODUCTION_REFERENCE` watermark outside `prod`.
+      parameters:
+        - $ref: "#/components/parameters/PlanIdPath"
+        - name: format
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [json, csv]
+        - name: revisionNumber
+          in: query
+          description: Optional revision number; defaults to latest approved or specified revision.
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Auditable export packet.
+          headers:
+            Content-Disposition:
+              description: Attachment filename for exported review packet.
+              schema:
+                type: string
+            ETag:
+              $ref: "#/components/headers/ETag"
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExportPacketJson"
+            text/csv:
+              schema:
+                type: string
+                example: |
+                  watermark,plan_id,revision_number,snapshot_id,policy_id,validation_status,task_id,department,section_id,start_utc,end_utc
+                  NON_PRODUCTION_REFERENCE,019501a2-7b3c-7000-8000-000000000300,1,019501a2-7b3c-7000-8000-000000000201,POL-REF-CORR-W1,PASSED,TASK-REF-101,ENGINEERING,SEC-REF-01,2026-12-09T04:00:00Z,2026-12-09T06:00:00Z
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableBusinessRule"
+
+  /plans/{planId}/handoffs:
+    post:
+      tags: [ReviewsAndExports]
+      operationId: requestPlanHandoff
+      summary: Request downstream delivery of an APPROVED plan revision
+      description: Disabled by default (`503 HANDOFF_DISABLED`) unless explicitly enabled by signed deployment configuration. When enabled, writes to the transactional outbox only for `APPROVED` revisions.
+      parameters:
+        - $ref: "#/components/parameters/PlanIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HandoffRequest"
+            examples:
+              nonProdReference:
+                summary: Handoff request (returns 503 HANDOFF_DISABLED by default)
+                value:
+                  revision_id: "019501a2-7b3c-7000-8000-000000000301"
+                  target_system: BDMS
+      responses:
+        "202":
+          description: Handoff event queued in transactional outbox (only when enabled).
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HandoffResponse"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ConflictOrStaleSource"
+        "502":
+          $ref: "#/components/responses/HandoffRejected"
+        "503":
+          $ref: "#/components/responses/HandoffDisabled"
+
+  /system/health/liveness:
+    get:
+      tags: [SystemHealth]
+      operationId: getLivenessHealth
+      summary: Service liveness probe
+      description: Reports whether the JVM process is alive (aligned with `/actuator/health/liveness`). Never fails due to upstream source lag.
+      security: []
+      responses:
+        "200":
+          description: Process is alive.
+          headers:
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthProbeResponse"
+              examples:
+                nonProdReference:
+                  value:
+                    status: UP
+                    runtime_role: api
+                    mode: NON_PRODUCTION_REFERENCE
+                    checked_at_utc: "2026-12-08T09:40:00Z"
+
+  /system/health/readiness:
+    get:
+      tags: [SystemHealth]
+      operationId: getReadinessHealth
+      summary: Service readiness probe
+      description: Reports whether PostgreSQL, Flyway migrations, `StartupSafetyGuard`, and (in `solve-worker`) OR-Tools native runtime are ready (aligned with `/actuator/health/readiness`).
+      security: []
+      responses:
+        "200":
+          description: Instance is ready to serve requests or claim jobs.
+          headers:
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessProbeResponse"
+              examples:
+                nonProdReference:
+                  value:
+                    status: UP
+                    runtime_role: api
+                    mode: NON_PRODUCTION_REFERENCE
+                    database: UP
+                    flyway: UP
+                    startup_safety_guard: PASSED
+                    ortools_native: NOT_APPLICABLE
+                    checked_at_utc: "2026-12-08T09:40:00Z"
+        "503":
+          description: Instance is not ready.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessProbeResponse"
+
+  /system/source-health:
+    get:
+      tags: [SystemHealth]
+      operationId: getSourceHealth
+      summary: Authenticated per-source import watermark and freshness lag telemetry
+      parameters:
+        - $ref: "#/components/parameters/CorridorCodeQuery"
+      responses:
+        "200":
+          description: Freshness status per source system (`TMS`, `SMMS`, `TDMS`, `COA`, `BDMS`).
+          headers:
+            X-BlockPlanner-Mode:
+              $ref: "#/components/headers/BlockPlannerMode"
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourceHealthResponse"
+              examples:
+                nonProdReference:
+                  value:
+                    mode: NON_PRODUCTION_REFERENCE
+                    corridor_code: CORR-REF-W1
+                    evaluated_at_utc: "2026-12-08T09:40:00Z"
+                    sources:
+                      - source_system: TMS
+                        last_successful_revision: "tms-ref-rev-20261208-01"
+                        last_import_at_utc: "2026-12-08T09:30:12Z"
+                        freshness_lag_seconds: 588
+                        freshness_status: FRESH
+                      - source_system: COA
+                        last_successful_revision: "coa-ref-rev-20261208-01"
+                        last_import_at_utc: "2026-12-08T09:29:00Z"
+                        freshness_lag_seconds: 660
+                        freshness_status: FRESH
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: OIDC-issued JWT bearer token carrying role and division/corridor/department scope claims.
+
+  parameters:
+    IdempotencyKeyRequired:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-generated unique key (max 128 chars) guaranteeing safe retry without duplicate mutations.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    IdempotencyKeyOptional:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Optional idempotency key for safe retries.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    IfNoneMatchOptional:
+      name: If-None-Match
+      in: header
+      required: false
+      description: ETag value from a prior GET to enable `304 Not Modified`.
+      schema:
+        type: string
+    JobIdPath:
+      name: jobId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    SnapshotIdPath:
+      name: snapshotId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PlanIdPath:
+      name: planId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    RevisionNumberPath:
+      name: revisionNumber
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    DivisionCodeQuery:
+      name: division_code
+      in: query
+      schema:
+        type: string
+        pattern: "^[A-Z0-9_-]{2,64}$"
+    CorridorCodeQuery:
+      name: corridor_code
+      in: query
+      schema:
+        type: string
+        pattern: "^[A-Z0-9_-]{2,64}$"
+    PageQuery:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    SizeQuery:
+      name: size
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 20
+
+  headers:
+    BlockPlannerMode:
+      description: Operational mode stamp (`NON_PRODUCTION_REFERENCE` outside `prod`).
+      schema:
+        $ref: "#/components/schemas/OperationalMode"
+    CorrelationId:
+      description: Correlation UUID propagated across logs, audit events, and responses.
+      schema:
+        type: string
+        format: uuid
+    ETag:
+      description: Strong entity tag derived from canonical SHA-256 content hash.
+      schema:
+        type: string
+    RetryAfter:
+      description: Suggested polling or retry wait interval in whole seconds.
+      schema:
+        type: integer
+        minimum: 1
+    ImmutableCacheControl:
+      description: Cache directive for immutable snapshot and revision representations.
+      schema:
+        type: string
+        example: "private, max-age=300, immutable"
+
+  responses:
+    InvalidInput:
+      description: Request validation failed (`INVALID_INPUT`).
+      headers:
+        X-BlockPlanner-Mode:
+          $ref: "#/components/headers/BlockPlannerMode"
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+    Unauthorized:
+      description: Authentication failed (`UNAUTHORIZED`).
+      headers:
+        X-BlockPlanner-Mode:
+          $ref: "#/components/headers/BlockPlannerMode"
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+    Forbidden:
+      description: Authorization or separation of duties denied (`ROLE_NOT_ALLOWED`, `SEPARATION_OF_DUTIES_VIOLATION`).
+      headers:
+        X-BlockPlanner-Mode:
+          $ref: "#/components/headers/BlockPlannerMode"
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+    NotFound:
+      description: Resource not found (`RESOURCE_NOT_FOUND`).
+      headers:
+        X-BlockPlanner-Mode:
+          $ref: "#/components/headers/BlockPlannerMode"
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+    IdempotencyConflict:
+      description: Idempotency key conflict (`IDEMPOTENCY_CONFLICT`).
+      headers:
+        X-BlockPlanner-Mode:
+          $ref: "#/components/headers/BlockPlannerMode"
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+    ConflictOrStaleSource:
+      description: Conflict with current resource state (`IDEMPOTENCY_CONFLICT`, `STALE_REVISION`, `STALE_SOURCE`, `APPROVAL_REQUIRED`).
+      headers:
+        X-BlockPlanner-Mode:
+          $ref: "#/components/headers/BlockPlannerMode"
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+    UnprocessableBusinessRule:
+      description: Domain or safety gate rejected request (`MAPPING_REQUIRED`, `POLICY_UNAPPROVED`, `POLICY_EXPIRED`, `MODEL_INVALID`, `INFEASIBLE`, `SOLVER_LIMIT`, `VALIDATION_FAILED`).
+      headers:
+        X-BlockPlanner-Mode:
+          $ref: "#/components/headers/BlockPlannerMode"
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+    HandoffRejected:
+      description: External downstream system rejected handoff (`HANDOFF_REJECTED`).
+      headers:
+        X-BlockPlanner-Mode:
+          $ref: "#/components/headers/BlockPlannerMode"
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+    HandoffDisabled:
+      description: Downstream handoff is disabled (`HANDOFF_DISABLED`).
+      headers:
+        X-BlockPlanner-Mode:
+          $ref: "#/components/headers/BlockPlannerMode"
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+    SourceUnavailable:
+      description: Upstream source unreachable (`SOURCE_UNAVAILABLE`).
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+        X-BlockPlanner-Mode:
+          $ref: "#/components/headers/BlockPlannerMode"
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+
+  schemas:
+    OperationalMode:
+      type: string
+      enum: [NON_PRODUCTION_REFERENCE, PRODUCTION]
+    SourceSystem:
+      type: string
+      enum: [TMS, SMMS, TDMS, COA, BDMS]
+    Department:
+      type: string
+      enum: [ENGINEERING, ST, TRD]
+    PlanningHorizon:
+      type: string
+      enum: [WEEKLY, MONTHLY]
+    PolicyTier:
+      type: string
+      enum: [APPROVED, REFERENCE_UNAPPROVED]
+    FreshnessStatus:
+      type: string
+      enum: [FRESH, STALE, UNAVAILABLE]
+    ImportJobStatus:
+      type: string
+      enum: [QUEUED, RUNNING, COMPLETED, COMPLETED_WITH_QUARANTINE, FAILED]
+    QuarantineResolutionStatus:
+      type: string
+      enum: [OPEN, RESOLVED, SUPPRESSED]
+    CanonicalEntityType:
+      type: string
+      enum: [CORRIDOR_SECTION, OHE_ELEMENTARY_SECTION, INTERLOCKING_ZONE, ASSET, MAINTENANCE_TASK]
+    PlanJobStatus:
+      type: string
+      enum: [QUEUED, RUNNING, OPTIMAL, FEASIBLE, INFEASIBLE, MODEL_INVALID, UNKNOWN, CANCELLED, FAILED]
+    SolverStatus:
+      type: string
+      enum: [OPTIMAL, FEASIBLE, INFEASIBLE, MODEL_INVALID, UNKNOWN]
+    ValidationStatus:
+      type: string
+      enum: [PASSED, FAILED, UNKNOWN]
+    ReviewStatus:
+      type: string
+      enum: [PENDING_REVIEW, APPROVED, REJECTED, REVISION_REQUESTED]
+    ReviewDecision:
+      type: string
+      enum: [APPROVE, REJECT, REQUEST_REVISION]
+    RevisionOrigin:
+      type: string
+      enum: [SOLVER, MANUAL_EDIT]
+    ErrorCode:
+      type: string
+      enum:
+        - INVALID_INPUT
+        - UNAUTHORIZED
+        - ROLE_NOT_ALLOWED
+        - SEPARATION_OF_DUTIES_VIOLATION
+        - RESOURCE_NOT_FOUND
+        - IDEMPOTENCY_CONFLICT
+        - STALE_REVISION
+        - STALE_SOURCE
+        - MAPPING_REQUIRED
+        - POLICY_UNAPPROVED
+        - POLICY_EXPIRED
+        - MODEL_INVALID
+        - INFEASIBLE
+        - SOLVER_LIMIT
+        - VALIDATION_FAILED
+        - APPROVAL_REQUIRED
+        - HANDOFF_DISABLED
+        - HANDOFF_REJECTED
+        - SOURCE_UNAVAILABLE
+
+    ProblemDetail:
+      type: object
+      required: [type, title, status, detail, error_code, correlation_id, timestamp_utc]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: ["string", "null"]
+        error_code:
+          $ref: "#/components/schemas/ErrorCode"
+        correlation_id:
+          type: string
+          format: uuid
+        timestamp_utc:
+          type: string
+          format: date-time
+        field_errors:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+
+    CorridorSectionSummary:
+      type: object
+      required: [section_id, from_station_code, to_station_code, line_id, start_meter, end_meter, electrified]
+      properties:
+        section_id:
+          type: string
+        from_station_code:
+          type: string
+        to_station_code:
+          type: string
+        line_id:
+          type: string
+        start_meter:
+          type: integer
+        end_meter:
+          type: integer
+        electrified:
+          type: boolean
+
+    OheElementarySectionSummary:
+      type: object
+      required: [elementary_section_id, substation_code, covered_section_ids]
+      properties:
+        elementary_section_id:
+          type: string
+        substation_code:
+          type: string
+        covered_section_ids:
+          type: array
+          items:
+            type: string
+
+    CorridorSummary:
+      type: object
+      required: [corridor_code, division_code, display_name, topology_version, source_timezone, sections, ohe_elementary_sections]
+      properties:
+        corridor_code:
+          type: string
+        division_code:
+          type: string
+        display_name:
+          type: string
+        topology_version:
+          type: string
+        source_timezone:
+          type: string
+        sections:
+          type: array
+          items:
+            $ref: "#/components/schemas/CorridorSectionSummary"
+        ohe_elementary_sections:
+          type: array
+          items:
+            $ref: "#/components/schemas/OheElementarySectionSummary"
+
+    CorridorPage:
+      type: object
+      required: [mode, page, size, total_elements, total_pages, items]
+      properties:
+        mode:
+          $ref: "#/components/schemas/OperationalMode"
+        page:
+          type: integer
+        size:
+          type: integer
+        total_elements:
+          type: integer
+        total_pages:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CorridorSummary"
+
+    PolicySummary:
+      type: object
+      required: [policy_id, policy_version, tier, corridor_scope, effective_from_utc, effective_to_utc, content_sha256, source_citations]
+      properties:
+        policy_id:
+          type: string
+        policy_version:
+          type: string
+        tier:
+          $ref: "#/components/schemas/PolicyTier"
+        corridor_scope:
+          type: array
+          items:
+            type: string
+        effective_from_utc:
+          type: string
+          format: date-time
+        effective_to_utc:
+          type: string
+          format: date-time
+        content_sha256:
+          type: string
+        source_citations:
+          type: array
+          items:
+            type: string
+
+    PolicyPage:
+      type: object
+      required: [mode, page, size, total_elements, total_pages, items]
+      properties:
+        mode:
+          $ref: "#/components/schemas/OperationalMode"
+        page:
+          type: integer
+        size:
+          type: integer
+        total_elements:
+          type: integer
+        total_pages:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PolicySummary"
+
+    ImportJobCreateRequest:
+      type: object
+      required: [source_system, corridor_code]
+      properties:
+        source_system:
+          $ref: "#/components/schemas/SourceSystem"
+        corridor_code:
+          type: string
+          pattern: "^[A-Z0-9_-]{2,64}$"
+        incremental_since_utc:
+          type: ["string", "null"]
+          format: date-time
+
+    ImportJobResponse:
+      type: object
+      required: [mode, job_id, source_system, corridor_code, status, records_read, records_accepted, records_quarantined, created_at_utc]
+      properties:
+        mode:
+          $ref: "#/components/schemas/OperationalMode"
+        job_id:
+          type: string
+          format: uuid
+        source_system:
+          $ref: "#/components/schemas/SourceSystem"
+        corridor_code:
+          type: string
+        status:
+          $ref: "#/components/schemas/ImportJobStatus"
+        source_revision:
+          type: ["string", "null"]
+        records_read:
+          type: integer
+        records_accepted:
+          type: integer
+        records_quarantined:
+          type: integer
+        freshness_lag_seconds:
+          type: ["integer", "null"]
+        created_at_utc:
+          type: string
+          format: date-time
+        completed_at_utc:
+          type: ["string", "null"]
+          format: date-time
+
+    QuarantinedRecord:
+      type: object
+      required: [quarantine_id, job_id, source_system, source_record_id, error_code, field_path, message, resolution_status, detected_at_utc]
+      properties:
+        quarantine_id:
+          type: string
+          format: uuid
+        job_id:
+          type: string
+          format: uuid
+        source_system:
+          $ref: "#/components/schemas/SourceSystem"
+        source_record_id:
+          type: string
+        error_code:
+          type: string
+        field_path:
+          type: string
+        message:
+          type: string
+        resolution_status:
+          $ref: "#/components/schemas/QuarantineResolutionStatus"
+        detected_at_utc:
+          type: string
+          format: date-time
+
+    QuarantinedRecordPage:
+      type: object
+      required: [mode, page, size, total_elements, total_pages, items]
+      properties:
+        mode:
+          $ref: "#/components/schemas/OperationalMode"
+        page:
+          type: integer
+        size:
+          type: integer
+        total_elements:
+          type: integer
+        total_pages:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/QuarantinedRecord"
+
+    MappingResolveRequest:
+      type: object
+      required: [source_system, corridor_code, external_id, canonical_entity_type, canonical_id, effective_from_utc, rationale]
+      properties:
+        source_system:
+          $ref: "#/components/schemas/SourceSystem"
+        corridor_code:
+          type: string
+        external_id:
+          type: string
+        canonical_entity_type:
+          $ref: "#/components/schemas/CanonicalEntityType"
+        canonical_id:
+          type: string
+        effective_from_utc:
+          type: string
+          format: date-time
+        effective_to_utc:
+          type: ["string", "null"]
+          format: date-time
+        rationale:
+          type: string
+          minLength: 3
+          maxLength: 500
+
+    MappingResolveResponse:
+      type: object
+      required: [mode, mapping_id, source_system, corridor_code, external_id, canonical_entity_type, canonical_id, effective_from_utc, recorded_at_utc]
+      properties:
+        mode:
+          $ref: "#/components/schemas/OperationalMode"
+        mapping_id:
+          type: string
+          format: uuid
+        source_system:
+          $ref: "#/components/schemas/SourceSystem"
+        corridor_code:
+          type: string
+        external_id:
+          type: string
+        canonical_entity_type:
+          $ref: "#/components/schemas/CanonicalEntityType"
+        canonical_id:
+          type: string
+        effective_from_utc:
+          type: string
+          format: date-time
+        effective_to_utc:
+          type: ["string", "null"]
+          format: date-time
+        recorded_at_utc:
+          type: string
+          format: date-time
+
+    PlanningSnapshotCreateRequest:
+      type: object
+      required: [corridor_code, horizon, window_start_utc, window_end_utc, source_timezone, policy_id, policy_version]
+      properties:
+        corridor_code:
+          type: string
+          pattern: "^[A-Z0-9_-]{2,64}$"
+        horizon:
+          $ref: "#/components/schemas/PlanningHorizon"
+        window_start_utc:
+          type: string
+          format: date-time
+        window_end_utc:
+          type: string
+          format: date-time
+        source_timezone:
+          type: string
+          example: "Asia/Kolkata"
+        policy_id:
+          type: string
+        policy_version:
+          type: string
+        allow_stale_sources:
+          type: boolean
+          default: false
+
+    SnapshotSourceRevision:
+      type: object
+      required: [source_system, source_revision, extracted_at_utc, freshness_status]
+      properties:
+        source_system:
+          $ref: "#/components/schemas/SourceSystem"
+        source_revision:
+          type: string
+        extracted_at_utc:
+          type: string
+          format: date-time
+        freshness_status:
+          $ref: "#/components/schemas/FreshnessStatus"
+
+    PlanningSnapshotDetailResponse:
+      type: object
+      required: [mode, snapshot_id, is_what_if, corridor_code, horizon, window_start_utc, window_end_utc, source_timezone, policy_id, policy_version, policy_tier, content_hash, freshness_status, included_task_count, excluded_quarantined_count, source_revisions, created_at_utc]
+      properties:
+        mode:
+          $ref: "#/components/schemas/OperationalMode"
+        snapshot_id:
+          type: string
+          format: uuid
+        parent_snapshot_id:
+          type: ["string", "null"]
+          format: uuid
+        is_what_if:
+          type: boolean
+        corridor_code:
+          type: string
+        horizon:
+          $ref: "#/components/schemas/PlanningHorizon"
+        window_start_utc:
+          type: string
+          format: date-time
+        window_end_utc:
+          type: string
+          format: date-time
+        source_timezone:
+          type: string
+        policy_id:
+          type: string
+        policy_version:
+          type: string
+        policy_tier:
+          $ref: "#/components/schemas/PolicyTier"
+        content_hash:
+          type: string
+        freshness_status:
+          $ref: "#/components/schemas/FreshnessStatus"
+        included_task_count:
+          type: integer
+        excluded_quarantined_count:
+          type: integer
+        source_revisions:
+          type: array
+          items:
+            $ref: "#/components/schemas/SnapshotSourceRevision"
+        created_at_utc:
+          type: string
+          format: date-time
+
+    PlanningSnapshotPage:
+      type: object
+      required: [mode, page, size, total_elements, total_pages, items]
+      properties:
+        mode:
+          $ref: "#/components/schemas/OperationalMode"
+        page:
+          type: integer
+        size:
+          type: integer
+        total_elements:
+          type: integer
+        total_pages:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanningSnapshotDetailResponse"
+
+    WhatIfTaskOverride:
+      type: object
+      required: [task_id, department, section_id, line_id, duration_minutes, earliest_start_utc, due_at_utc]
+      properties:
+        task_id:
+          type: string
+        department:
+          $ref: "#/components/schemas/Department"
+        section_id:
+          type: string
+        line_id:
+          type: string
+        duration_minutes:
+          type: integer
+          minimum: 1
+        earliest_start_utc:
+          type: string
+          format: date-time
+        due_at_utc:
+          type: string
+          format: date-time
+
+    WhatIfOverrides:
+      type: object
+      properties:
+        excluded_task_ids:
+          type: array
+          items:
+            type: string
+        added_tasks:
+          type: array
+          items:
+            $ref: "#/components/schemas/WhatIfTaskOverride"
+        freight_forecast_delta_count:
+          type: ["integer", "null"]
+
+    WhatIfSnapshotCreateRequest:
+      type: object
+      required: [scenario_label, what_if_overrides]
+      properties:
+        scenario_label:
+          type: string
+          minLength: 3
+          maxLength: 200
+        what_if_overrides:
+          $ref: "#/components/schemas/WhatIfOverrides"
+
+    PlanJobCreateRequest:
+      type: object
+      required: [snapshot_id]
+      properties:
+        snapshot_id:
+          type: string
+          format: uuid
+        solve_budget_seconds:
+          type: integer
+          minimum: 5
+          maximum: 3600
+          default: 120
+        objective_profile_id:
+          type: ["string", "null"]
+        scenario_label:
+          type: ["string", "null"]
+        what_if_overrides:
+          oneOf:
+            - $ref: "#/components/schemas/WhatIfOverrides"
+            - type: "null"
+
+    PlanJobResponse:
+      type: object
+      required: [mode, job_id, snapshot_id, corridor_code, status, cancel_requested, created_at_utc]
+      properties:
+        mode:
+          $ref: "#/components/schemas/OperationalMode"
+        job_id:
+          type: string
+          format: uuid
+        snapshot_id:
+          type: string
+          format: uuid
+        corridor_code:
+          type: string
+        status:
+          $ref: "#/components/schemas/PlanJobStatus"
+        solver_status:
+          oneOf:
+            - $ref: "#/components/schemas/SolverStatus"
+            - type: "null"
+        optimality_gap_percent:
+          type: ["number", "null"]
+        plan_id:
+          type: ["string", "null"]
+          format: uuid
+        revision_id:
+          type: ["string", "null"]
+          format: uuid
+        revision_number:
+          type: ["integer", "null"]
+        cancel_requested:
+          type: boolean
+        created_at_utc:
+          type: string
+          format: date-time
+        started_at_utc:
+          type: ["string", "null"]
+          format: date-time
+        completed_at_utc:
+          type: ["string", "null"]
+          format: date-time
+
+    PlanSummaryResponse:
+      type: object
+      required: [mode, plan_id, corridor_code, horizon, snapshot_id, revision_id, revision_number, review_status, validation_status, created_at_utc]
+      properties:
+        mode:
+          $ref: "#/components/schemas/OperationalMode"
+        plan_id:
+          type: string
+          format: uuid
+        corridor_code:
+          type: string
+        horizon:
+          $ref: "#/components/schemas/PlanningHorizon"
+        snapshot_id:
+          type: string
+          format: uuid
+        revision_id:
+          type: string
+          format: uuid
+        revision_number:
+          type: integer
+        review_status:
+          $ref: "#/components/schemas/ReviewStatus"
+        validation_status:
+          $ref: "#/components/schemas/ValidationStatus"
+        created_at_utc:
+          type: string
+          format: date-time
+
+    PlanPage:
+      type: object
+      required: [mode, page, size, total_elements, total_pages, items]
+      properties:
+        mode:
+          $ref: "#/components/schemas/OperationalMode"
+        page:
+          type: integer
+        size:
+          type: integer
+        total_elements:
+          type: integer
+        total_pages:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanSummaryResponse"
+
+    PlanRevisionSummary:
+      type: object
+      required: [revision_id, revision_number, parent_revision_id, origin, validation_status, review_status, content_hash, created_at_utc]
+      properties:
+        revision_id:
+          type: string
+          format: uuid
+        revision_number:
+          type: integer
+        parent_revision_id:
+          type: ["string", "null"]
+          format: uuid
+        origin:
+          $ref: "#/components/schemas/RevisionOrigin"
+        validation_status:
+          $ref: "#/components/schemas/ValidationStatus"
+        review_status:
+          $ref: "#/components/schemas/ReviewStatus"
+        content_hash:
+          type: string
+        created_at_utc:
+          type: string
+          format: date-time
+
+    PlanRevisionSummaryPage:
+      type: object
+      required: [mode, page, size, total_elements, total_pages, items]
+      properties:
+        mode:
+          $ref: "#/components/schemas/OperationalMode"
+        page:
+          type: integer
+        size:
+          type: integer
+        total_elements:
+          type: integer
+        total_pages:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanRevisionSummary"
+
+    PlanAssignment:
+      type: object
+      required: [task_id, department, section_id, line_id, from_meter, to_meter, start_utc, end_utc, is_shadow_block, affected_ohe_elementary_sections, affected_interlocking_zones, applied_policy_rule_ids]
+      properties:
+        task_id:
+          type: string
+        department:
+          $ref: "#/components/schemas/Department"
+        section_id:
+          type: string
+        line_id:
+          type: string
+        from_meter:
+          type: integer
+        to_meter:
+          type: integer
+        start_utc:
+          type: string
+          format: date-time
+        end_utc:
+          type: string
+          format: date-time
+        bundle_group_id:
+          type: ["string", "null"]
+        is_shadow_block:
+          type: boolean
+        affected_ohe_elementary_sections:
+          type: array
+          items:
+            type: string
+        affected_interlocking_zones:
+          type: array
+          items:
+            type: string
+        priority_score:
+          type: ["number", "null"]
+        applied_policy_rule_ids:
+          type: array
+          items:
+            type: string
+
+    UnassignedTaskEvidence:
+      type: object
+      required: [task_id, department, reason_code, detail]
+      properties:
+        task_id:
+          type: string
+        department:
+          $ref: "#/components/schemas/Department"
+        reason_code:
+          type: string
+        detail:
+          type: string
+
+    ValidationFinding:
+      type: object
+      required: [rule_id, severity, status, message]
+      properties:
+        rule_id:
+          type: string
+        severity:
+          type: string
+          enum: [HARD, ADVISORY]
+        status:
+          type: string
+          enum: [PASS, FAIL, UNKNOWN]
+        message:
+          type: string
+        task_ids:
+          type: array
+          items:
+            type: string
+
+    ValidationReport:
+      type: object
+      required: [validation_run_id, status, policy_id, policy_version, validator_build_version, evaluated_at_utc, findings]
+      properties:
+        validation_run_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/ValidationStatus"
+        policy_id:
+          type: string
+        policy_version:
+          type: string
+        validator_build_version:
+          type: string
+        evaluated_at_utc:
+          type: string
+          format: date-time
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/ValidationFinding"
+
+    BaselineComparisonSummary:
+      type: object
+      required: [baseline_available, label]
+      properties:
+        baseline_available:
+          type: boolean
+        label:
+          type: string
+        delta_critical_asset_availability_percent:
+          type: ["number", "null"]
+        delta_unique_occupation_minutes:
+          type: ["integer", "null"]
+
+    PlanRevisionDetailResponse:
+      type: object
+      required: [mode, plan_id, revision_id, revision_number, snapshot_id, corridor_code, source_timezone, origin, review_status, content_hash, created_by_subject_hash, created_at_utc, assignments, unassigned_tasks, validation_report, baseline_comparison]
+      properties:
+        mode:
+          $ref: "#/components/schemas/OperationalMode"
+        plan_id:
+          type: string
+          format: uuid
+        revision_id:
+          type: string
+          format: uuid
+        revision_number:
+          type: integer
+        parent_revision_id:
+          type: ["string", "null"]
+          format: uuid
+        snapshot_id:
+          type: string
+          format: uuid
+        corridor_code:
+          type: string
+        source_timezone:
+          type: string
+        origin:
+          $ref: "#/components/schemas/RevisionOrigin"
+        solver_status:
+          oneOf:
+            - $ref: "#/components/schemas/SolverStatus"
+            - type: "null"
+        review_status:
+          $ref: "#/components/schemas/ReviewStatus"
+        content_hash:
+          type: string
+        created_by_subject_hash:
+          type: string
+        created_at_utc:
+          type: string
+          format: date-time
+        assignments:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanAssignment"
+        unassigned_tasks:
+          type: array
+          items:
+            $ref: "#/components/schemas/UnassignedTaskEvidence"
+        validation_report:
+          $ref: "#/components/schemas/ValidationReport"
+        baseline_comparison:
+          $ref: "#/components/schemas/BaselineComparisonSummary"
+
+    ManualAdjustment:
+      type: object
+      required: [task_id, action, reason]
+      properties:
+        task_id:
+          type: string
+        action:
+          type: string
+          enum: [RESCHEDULE, UNASSIGN]
+        new_start_utc:
+          type: ["string", "null"]
+          format: date-time
+        new_end_utc:
+          type: ["string", "null"]
+          format: date-time
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+
+    ManualRevisionCreateRequest:
+      type: object
+      required: [parent_revision_id, change_summary, adjustments]
+      properties:
+        parent_revision_id:
+          type: string
+          format: uuid
+        change_summary:
+          type: string
+          minLength: 3
+          maxLength: 500
+        adjustments:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/ManualAdjustment"
+
+    ComparisonMetricSet:
+      type: object
+      required: [critical_asset_availability_percent, scheduled_task_count, unassigned_task_count, unique_occupation_minutes, affected_train_paths]
+      properties:
+        critical_asset_availability_percent:
+          type: number
+        scheduled_task_count:
+          type: integer
+        unassigned_task_count:
+          type: integer
+        unique_occupation_minutes:
+          type: integer
+        affected_train_paths:
+          type: integer
+
+    PlanComparisonResponse:
+      type: object
+      required: [mode, left_revision_id, right_revision_id, snapshots_differ, left_snapshot_id, right_snapshot_id, delta_critical_asset_availability_percent, delta_scheduled_tasks, delta_unique_occupation_minutes, delta_affected_train_paths, left_metrics, right_metrics]
+      properties:
+        mode:
+          $ref: "#/components/schemas/OperationalMode"
+        left_revision_id:
+          type: string
+          format: uuid
+        right_revision_id:
+          type: string
+          format: uuid
+        snapshots_differ:
+          type: boolean
+        left_snapshot_id:
+          type: string
+          format: uuid
+        right_snapshot_id:
+          type: string
+          format: uuid
+        delta_critical_asset_availability_percent:
+          type: number
+        delta_scheduled_tasks:
+          type: integer
+        delta_unique_occupation_minutes:
+          type: integer
+        delta_affected_train_paths:
+          type: integer
+        left_metrics:
+          $ref: "#/components/schemas/ComparisonMetricSet"
+        right_metrics:
+          $ref: "#/components/schemas/ComparisonMetricSet"
+
+    ReviewSubmitRequest:
+      type: object
+      required: [revision_id, decision, rationale]
+      properties:
+        revision_id:
+          type: string
+          format: uuid
+        decision:
+          $ref: "#/components/schemas/ReviewDecision"
+        rationale:
+          type: string
+          minLength: 3
+          maxLength: 1000
+
+    ReviewEventResponse:
+      type: object
+      required: [mode, review_id, plan_id, revision_id, decision, resulting_review_status, reviewer_subject_hash, recorded_at_utc]
+      properties:
+        mode:
+          $ref: "#/components/schemas/OperationalMode"
+        review_id:
+          type: string
+          format: uuid
+        plan_id:
+          type: string
+          format: uuid
+        revision_id:
+          type: string
+          format: uuid
+        decision:
+          $ref: "#/components/schemas/ReviewDecision"
+        resulting_review_status:
+          $ref: "#/components/schemas/ReviewStatus"
+        reviewer_subject_hash:
+          type: string
+        recorded_at_utc:
+          type: string
+          format: date-time
+
+    ExportPacketJson:
+      type: object
+      required: [mode, watermark, exported_at_utc, plan_id, revision_id, revision_number, snapshot_id, snapshot_hash, policy_id, policy_version, validation_run_id, validation_status, revision_content_hash, assignments]
+      properties:
+        mode:
+          $ref: "#/components/schemas/OperationalMode"
+        watermark:
+          type: string
+          example: NON_PRODUCTION_REFERENCE
+        exported_at_utc:
+          type: string
+          format: date-time
+        plan_id:
+          type: string
+          format: uuid
+        revision_id:
+          type: string
+          format: uuid
+        revision_number:
+          type: integer
+        snapshot_id:
+          type: string
+          format: uuid
+        snapshot_hash:
+          type: string
+        policy_id:
+          type: string
+        policy_version:
+          type: string
+        validation_run_id:
+          type: string
+          format: uuid
+        validation_status:
+          $ref: "#/components/schemas/ValidationStatus"
+        revision_content_hash:
+          type: string
+        assignments:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanAssignment"
+
+    HandoffRequest:
+      type: object
+      required: [revision_id, target_system]
+      properties:
+        revision_id:
+          type: string
+          format: uuid
+        target_system:
+          type: string
+          enum: [BDMS, COA]
+
+    HandoffResponse:
+      type: object
+      required: [mode, outbox_event_id, plan_id, revision_id, target_system, status, queued_at_utc]
+      properties:
+        mode:
+          $ref: "#/components/schemas/OperationalMode"
+        outbox_event_id:
+          type: string
+          format: uuid
+        plan_id:
+          type: string
+          format: uuid
+        revision_id:
+          type: string
+          format: uuid
+        target_system:
+          type: string
+        status:
+          type: string
+          enum: [QUEUED, DELIVERED]
+        queued_at_utc:
+          type: string
+          format: date-time
+
+    HealthProbeResponse:
+      type: object
+      required: [status, runtime_role, mode, checked_at_utc]
+      properties:
+        status:
+          type: string
+          enum: [UP, DOWN]
+        runtime_role:
+          type: string
+        mode:
+          $ref: "#/components/schemas/OperationalMode"
+        checked_at_utc:
+          type: string
+          format: date-time
+
+    ReadinessProbeResponse:
+      type: object
+      required: [status, runtime_role, mode, database, flyway, startup_safety_guard, ortools_native, checked_at_utc]
+      properties:
+        status:
+          type: string
+          enum: [UP, DOWN]
+        runtime_role:
+          type: string
+        mode:
+          $ref: "#/components/schemas/OperationalMode"
+        database:
+          type: string
+          enum: [UP, DOWN]
+        flyway:
+          type: string
+          enum: [UP, DOWN]
+        startup_safety_guard:
+          type: string
+          enum: [PASSED, FAILED]
+        ortools_native:
+          type: string
+          enum: [UP, DOWN, NOT_APPLICABLE]
+        checked_at_utc:
+          type: string
+          format: date-time
+
+    SourceHealthEntry:
+      type: object
+      required: [source_system, freshness_status]
+      properties:
+        source_system:
+          $ref: "#/components/schemas/SourceSystem"
+        last_successful_revision:
+          type: ["string", "null"]
+        last_import_at_utc:
+          type: ["string", "null"]
+          format: date-time
+        freshness_lag_seconds:
+          type: ["integer", "null"]
+        freshness_status:
+          $ref: "#/components/schemas/FreshnessStatus"
+
+    SourceHealthResponse:
+      type: object
+      required: [mode, evaluated_at_utc, sources]
+      properties:
+        mode:
+          $ref: "#/components/schemas/OperationalMode"
+        corridor_code:
+          type: ["string", "null"]
+        evaluated_at_utc:
+          type: string
+          format: date-time
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/SourceHealthEntry"

@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+         https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.2.0</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>in.railways.blockplanner</groupId>
+    <artifactId>railsetu-backend</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <name>RAILSETU Backend</name>
+    <description>SIH26027 Integrated Railway Maintenance Block Planner multi-module backend reactor</description>
+
+    <modules>
+        <module>contracts</module>
+        <module>ingestion</module>
+        <module>optimizer</module>
+        <module>assurance</module>
+        <module>service</module>
+    </modules>
+
+    <properties>
+        <java.version>25</java.version>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+
+        <!-- Exact pinned versions aligned with Spring Boot 4.2.0 BOM & Architecture Baseline -->
+        <jackson-bom.version>3.1.8</jackson-bom.version>
+        <flyway.version>12.11.0</flyway.version>
+        <testcontainers.version>2.0.5</testcontainers.version>
+        <jspecify.version>1.0.1</jspecify.version>
+        <ortools.version>9.15.6755</ortools.version>
+        <archunit.version>1.5.1</archunit.version>
+        <networknt-json-schema-validator.version>3.0.9</networknt-json-schema-validator.version>
+        <maven-enforcer-plugin.version>3.7.0</maven-enforcer-plugin.version>
+        <spotless-maven-plugin.version>3.12.0</spotless-maven-plugin.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- Internal Reactor Modules -->
+            <dependency>
+                <groupId>in.railways.blockplanner</groupId>
+                <artifactId>contracts</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>in.railways.blockplanner</groupId>
+                <artifactId>ingestion</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>in.railways.blockplanner</groupId>
+                <artifactId>optimizer</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>in.railways.blockplanner</groupId>
+                <artifactId>assurance</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>in.railways.blockplanner</groupId>
+                <artifactId>service</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <!-- Nullability -->
+            <dependency>
+                <groupId>org.jspecify</groupId>
+                <artifactId>jspecify</artifactId>
+                <version>${jspecify.version}</version>
+            </dependency>
+
+            <!-- Google OR-Tools CP-SAT Java + Platform Native Runtimes -->
+            <dependency>
+                <groupId>com.google.ortools</groupId>
+                <artifactId>ortools-java</artifactId>
+                <version>${ortools.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.google.ortools</groupId>
+                <artifactId>ortools-linux-x86-64</artifactId>
+                <version>${ortools.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.google.ortools</groupId>
+                <artifactId>ortools-linux-aarch64</artifactId>
+                <version>${ortools.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.google.ortools</groupId>
+                <artifactId>ortools-win32-x86-64</artifactId>
+                <version>${ortools.version}</version>
+            </dependency>
+
+            <!-- JSON Schema Validation (Jackson 3 native) -->
+            <dependency>
+                <groupId>com.networknt</groupId>
+                <artifactId>json-schema-validator</artifactId>
+                <version>${networknt-json-schema-validator.version}</version>
+            </dependency>
+
+            <!-- Architecture Boundary Verification -->
+            <dependency>
+                <groupId>com.tngtech.archunit</groupId>
+                <artifactId>archunit-junit5</artifactId>
+                <version>${archunit.version}</version>
+                <scope>test</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <build>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <configuration>
+                        <release>${maven.compiler.release}</release>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-enforcer-plugin</artifactId>
+                    <version>${maven-enforcer-plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>com.diffplug.spotless</groupId>
+                    <artifactId>spotless-maven-plugin</artifactId>
+                    <version>${spotless-maven-plugin.version}</version>
+                    <configuration>
+                        <lineEndings>UNIX</lineEndings>
+                        <java>
+                            <removeUnusedImports/>
+                            <trimTrailingWhitespace/>
+                            <endWithNewline/>
+                        </java>
+                    </configuration>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>enforce-versions</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <requireJavaVersion>
+                                    <version>[25,)</version>
+                                </requireJavaVersion>
+                                <requireMavenVersion>
+                                    <version>[3.9.0,)</version>
+                                </requireMavenVersion>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>

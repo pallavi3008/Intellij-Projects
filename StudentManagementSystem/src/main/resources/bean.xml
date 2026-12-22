@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:schemaLocation="
+       http://www.springframework.org/schema/beans
+       https://www.springframework.org/schema/beans/spring-beans.xsd">
+
+    <!-- Department Bean -->
+    <bean id="department" class="com.jecrc.Department">
+        <constructor-arg value="Computer Science"/>
+        <constructor-arg value="Dr. Sharma"/>
+    </bean>
+
+    <!-- College Bean -->
+    <bean id="college" class="com.jecrc.College">
+        <property name="collegeName" value="JECRC Foundation"/>
+        <property name="location" value="Jaipur"/>
+    </bean>
+
+    <!-- com.jecrc.Student Bean -->
+    <bean id="student" class="com.jecrc.com.jecrc.Student">
+
+        <!-- Constructor Injection -->
+        <constructor-arg value="101"/>
+        <constructor-arg value="Pallavi"/>
+
+        <!-- Setter Injection -->
+        <property name="department" ref="department"/>
+        <property name="college" ref="college"/>
+
+    </bean>
+
+</beans>

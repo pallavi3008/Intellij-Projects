@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:schemaLocation="
+        http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans.xsd">
+
+    <!-- bean definitions here -->
+<!--  <bean id = "orderService1" class="com.jecrc.OrderService"-->
+<!--        name = "orderServiceBean, orderServiceBean1, orderServiceBean2"/>-->
+<!--    <bean id = "orderService" class="com.jecrc.OrderService">-->
+<!--        <constructor-arg ref = "paymentService"/>-->
+<!--        <property name = "paymentService" ref = "paymentService"/>-->
+<!--    </bean>-->
+<!--    <bean id = "paymentService" class="com.jecrc.payment.PaymentService">-->
+<!--    <constructor-arg value = "UPI" index="0"/>-->
+<!--        <constructor-arg value = "3" index="1"/>-->
+<!--    </bean>-->
+<!--    for setter injection-->
+<!--    <bean id = "paymentService" class="com.jecrc.payment.PaymentService">-->
+<!--            <constructor-arg name = "type" value = "UPI"/>-->
+<!--            <constructor-arg name = "retryCount" value = "3"/>-->
+<!--    </bean>-->
+<!--    Access through interface-->
+<!--    <bean id = "upiPaymentService" class="com.jecrc.payment.UpiPaymentService"/>-->
+<!--    <bean id = "cardPaymentService" class="com.jecrc.payment.CardPaymentService"/>-->
+<!--    <bean id = "orderService" class="com.jecrc.OrderService">-->
+<!--            <constructor-arg ref = "cardPaymentService"/>-->
+<!--    </bean>-->
+<!--    <bean id = "userService"-->
+<!--           class = "com.jecrc.UserService">-->
+<!--           <constructor-arg name = "userNames">-->
+<!--    <List>-->
+<!--        <value>pallavi</value>-->
+<!--        <value>pinky</value>-->
+<!--        <value>aliza</value>-->
+<!--    </List>-->
+<!--           </constructor-arg>-->
+<!--    </bean>-->
+<!--    <bean id = "userService"-->
+<!--          class = "com.jecrc.UserService">-->
+<!--          <constructor-arg name = "userNames">-->
+<!--     <map>-->
+<!--         <value>pallavi</value>-->
+<!--         <value>pinky</value>-->
+<!--         <value>aliza</value>-->
+<!--     </map>-->
+<!--          </constructor-arg>-->
+<!--     </bean>-->
+<!--    Destroy Bean Method-->
+    <bean id = "userService" class = "com.jecrc.UserService"  init-method="init" destroy-method="cleanup"/>
+
+</beans>

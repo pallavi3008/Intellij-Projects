@@ -1,0 +1,19 @@
+# Profile configuration for production safety and environment settings.
+# All OIDC endpoints and secrets must be supplied via runtime environment variables.
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${BLOCKPLANNER_OIDC_ISSUER_URI:}
+
+blockplanner:
+  safety:
+    test-fixtures-active: false
+    test-fixtures-path: ""
+    reference-adapters-active: false
+    allow-unapproved-policies: false
+    require-approved-policy-on-boot: true
+  handoff:
+    enabled: false
+    signed-authorization-ref: ${BLOCKPLANNER_HANDOFF_SIGNED_AUTH_REF:}
